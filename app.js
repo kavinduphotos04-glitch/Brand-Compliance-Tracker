@@ -1,37 +1,61 @@
-const checks = [...document.querySelectorAll('[data-check]')];
 const storageKey = 'relayquay-checklist-v1';
+const keys = ['placement','logo','colour','type','layout','imagery','message','output'];
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch (_) {}
-checks.forEach(input => { input.checked = saved[input.dataset.check] === true; });
+let current = 0, busy = false;
+const cards = [...document.querySelectorAll('[data-card]')];
+const stepButtons = [...document.querySelectorAll('[data-step]')];
 const radios = [...document.querySelectorAll('[name="flyer-type"]')];
-radios.forEach(input => { input.checked = input.value === saved.flyerType; });
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+radios.forEach(radio => { radio.checked = radio.value === (saved.flyerType || 'corporate'); });
+function save() { try { localStorage.setItem(storageKey, JSON.stringify(saved)); } catch (_) {} }
 function updateProgress() {
-  const count = checks.filter(input => input.checked).length;
+  const count = keys.filter(key => saved[key] === true).length;
   document.getElementById('progress-text').textContent = `${count} of 8 checked`;
   document.getElementById('progress-bar').style.width = `${count / 8 * 100}%`;
   document.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', count);
+  stepButtons.forEach((button, i) => { const done = saved[keys[i]] === true; button.querySelector('.node').textContent = done ? '✓' : String(i + 1).padStart(2,'0'); button.classList.toggle('done',done); button.classList.toggle('active',i === current); if (i === current) button.setAttribute('aria-current','step'); else button.removeAttribute('aria-current'); });
+  return count;
 }
-function save() {
-  const data = Object.fromEntries(checks.map(input => [input.dataset.check, input.checked]));
-  data.flyerType = radios.find(input => input.checked)?.value || '';
-  try { localStorage.setItem(storageKey, JSON.stringify(data)); } catch (_) {}
-  updateProgress();
+function showStep(index, focus = false) {
+  current = index;
+  cards.forEach((card,i) => { card.hidden = i !== index; card.classList.remove('entering'); });
+  const finished = index === 8;
+  document.getElementById('completion').hidden = !finished;
+  document.getElementById('walk-actions').hidden = finished;
+  document.getElementById('mobile-current').textContent = finished ? 'Walkthrough complete' : `Step ${index + 1} of 8`;
+  document.getElementById('back-step').disabled = index === 0;
+  const count = updateProgress();
+  if (finished) { document.getElementById('completion-count').textContent = `${count} of 8 checks marked complete.`; document.getElementById('revisit').hidden = count === 8; }
+  const active = finished ? document.getElementById('completion') : cards[index];
+  active.classList.add('entering');
+  if (focus) { const heading = active.querySelector('h2'); heading.tabIndex = -1; heading.focus({preventScroll:true}); }
 }
-checks.forEach(input => input.addEventListener('change', save));
-radios.forEach(input => input.addEventListener('change', save));
-document.getElementById('reset-checklist').addEventListener('click', () => { checks.forEach(input => input.checked = false); radios.forEach(input => input.checked = false); save(); });
-updateProgress();
-function navigate() {
-  const screen = location.hash === '#sample' ? 'sample' : 'before';
-  document.querySelectorAll('.screen').forEach(section => section.hidden = section.id !== screen);
-  document.querySelectorAll('[data-nav]').forEach(link => { if (link.dataset.nav === screen) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current'); });
-  if (location.hash === '#sample' || location.hash === '#before') window.scrollTo(0, 0);
+function move(index, checked = false) {
+  if (busy) return;
+  if (checked && current < 8) { saved[keys[current]] = true; save(); updateProgress(); }
+  const old = current;
+  if (reducedMotion.matches) { showStep(index, true); return; }
+  busy = true;
+  if (checked && old < 7 && index === old + 1) stepButtons[old].parentElement.classList.add('drawing');
+  document.getElementById('cards').classList.add('leaving');
+  window.setTimeout(() => { document.getElementById('cards').classList.remove('leaving'); stepButtons.forEach(button => button.parentElement.classList.remove('drawing')); showStep(index, true); busy = false; }, 180);
 }
+stepButtons.forEach((button,i) => button.addEventListener('click', () => { move(i); document.getElementById('step-list').classList.remove('open'); document.getElementById('toggle-steps').setAttribute('aria-expanded','false'); }));
+document.getElementById('complete-step').addEventListener('click', () => move(current + 1, true));
+document.getElementById('skip-step').addEventListener('click', () => move(current + 1));
+document.getElementById('back-step').addEventListener('click', () => move(current - 1));
+document.getElementById('revisit').addEventListener('click', () => move(keys.findIndex(key => saved[key] !== true)));
+document.getElementById('revisit-all').addEventListener('click', () => move(0));
+document.getElementById('reset-checklist').addEventListener('click', () => { keys.forEach(key => delete saved[key]); delete saved.flyerType; radios.forEach(radio => radio.checked = radio.value === 'corporate'); updatePlacement(); save(); showStep(0, true); });
+document.getElementById('toggle-steps').addEventListener('click', event => { const open = document.getElementById('step-list').classList.toggle('open'); event.currentTarget.setAttribute('aria-expanded',String(open)); });
+function updatePlacement() { document.querySelector('.placement-visual').classList.toggle('service', radios.find(radio => radio.checked)?.value === 'service'); }
+radios.forEach(radio => radio.addEventListener('change', () => { saved.flyerType = radio.value; save(); updatePlacement(); }));
+updatePlacement(); showStep(0);
+document.getElementById('preview-colour').addEventListener('click', event => { const on = event.currentTarget.getAttribute('aria-pressed') !== 'true'; event.currentTarget.setAttribute('aria-pressed',String(on)); event.currentTarget.textContent = on ? 'Show original' : 'Preview correction'; document.getElementById('colour-highlight').classList.toggle('corrected',on); document.getElementById('colour-label').textContent = on ? 'SIGNAL CYAN · CORRECTED' : 'OFF-BRAND HIGHLIGHT'; });
+function navigate() { const screen = location.hash === '#sample' ? 'sample' : 'before'; document.querySelectorAll('.screen').forEach(section => section.hidden = section.id !== screen); document.querySelectorAll('[data-nav]').forEach(link => { if (link.dataset.nav === screen) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current'); }); if (location.hash === '#sample' || location.hash === '#before') window.scrollTo(0,0); }
 window.addEventListener('hashchange', navigate); navigate();
-async function copyHex(value) {
-  try { if (!navigator.clipboard || !window.isSecureContext) throw Error('fallback'); await navigator.clipboard.writeText(value); return true; }
-  catch (_) { const field = document.createElement('textarea'); field.value = value; field.setAttribute('readonly',''); field.style.position = 'fixed'; field.style.left = '-9999px'; document.body.append(field); field.select(); let success = false; try { success = document.execCommand('copy'); } catch (_) {} field.remove(); return success; }
-}
+async function copyHex(value) { try { if (!navigator.clipboard || !window.isSecureContext) throw Error('fallback'); await navigator.clipboard.writeText(value); return true; } catch (_) { const field = document.createElement('textarea'); field.value = value; field.setAttribute('readonly',''); field.className = 'clipboard-helper'; document.body.append(field); field.select(); let success = false; try { success = document.execCommand('copy'); } catch (_) {} field.remove(); return success; } }
 document.querySelectorAll('.swatch').forEach(button => button.addEventListener('click', async () => { const hex = button.dataset.hex; const ok = await copyHex(hex); document.getElementById('copy-status').textContent = ok ? `${hex} copied to clipboard.` : `Could not copy automatically. Select and copy ${hex}.`; button.focus(); }));
 const sampleStart = document.getElementById('sample-start'), sampleContent = document.getElementById('sample-content'), waiting = document.getElementById('review-waiting'), findings = document.getElementById('findings');
 document.getElementById('try-sample').addEventListener('click', () => { sampleStart.hidden = true; sampleContent.hidden = false; document.getElementById('review').focus(); });
