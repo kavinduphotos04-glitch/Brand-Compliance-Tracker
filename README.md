@@ -1,16 +1,20 @@
 # RelayQuay Brand Assistant
 
-## Start locally
+The checklist and prepared sample are available without a code. Live reviews require a server-side demo access code and send the chosen image to OpenAI only after the visitor clicks **Run brand review**. AI observations do not establish exact colour, font or clear-space measurements.
 
-Install Node.js 20 or newer. Copy `.env.example` to `.env` in this folder and replace `your_openai_api_key_here` with your OpenAI API key. The key stays on the server and must not be put in the HTML or JavaScript sent to the browser. Optionally change `OPENAI_MODEL` or `PORT` in `.env`.
+## Render settings
 
-From this folder in the VS Code terminal, run:
+Create a **Web Service** from this repository, branch `main`, using the Node runtime. Use build command `npm ci` and start command `npm start`. In Render's Environment settings set:
 
-```powershell
-npm install; if ($?) { npm start }
-```
+- `HOSTED_MODE` = `render`
+- `NODE_VERSION` = `22`
+- `OPENAI_API_KEY` = your OpenAI API key
+- `DEMO_ACCESS_CODE` = a long, randomly generated code shared only with demo participants
+- `OPENAI_MODEL` = `gpt-5-mini` (optional; change if needed)
 
-Open http://127.0.0.1:3000. The server listens on the local computer only. Selecting an image creates a local preview; it is sent to OpenAI only after **Run brand review** is clicked. The server handles the upload in memory. Reviews are AI-assisted and do not establish exact colour, font or clear-space measurements; check source artwork before production. The prepared sample and checklist also work by opening `index.html` directly, without the live review.
+Render supplies `PORT` and `RENDER_EXTERNAL_URL`. Do not commit secrets. The review endpoint accepts the configured same-origin HTTPS address and fails closed without an access code. Limits are shared per server instance: 5 failed attempts or 20 review attempts per 15 minutes. They reset on restart and do not coordinate across instances, so this is suitable for a small demo rather than production-grade access control.
 
-Run the automated, mocked API tests with `npm test`. They do not call OpenAI. The compact rules and their guide-page mappings are in `rules.js`.
+## Local development
+
+Install Node.js 20 or newer, copy `.env.example` to `.env`, and set both secrets there. Run `npm ci` then `npm start`, and open http://127.0.0.1:3000. The checklist and prepared sample also work by opening `index.html` directly. `npm test` runs mocked tests without calling OpenAI. GitHub Actions runs `npm ci` and `npm test` on pushes and pull requests.
 

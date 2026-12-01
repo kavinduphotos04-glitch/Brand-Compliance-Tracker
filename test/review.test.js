@@ -3,20 +3,41 @@ import assert from 'node:assert/strict';
 import { createApp } from '../server.js';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a0sAAAAASUVORK5CYII=','base64');
 const valid = (status = 'Manual check') => ({status,observed:'Visible element',location:'Upper left',fix:'Check the source artwork.'});
-async function start(options) { const server = createApp(options).listen(0,'127.0.0.1'); await new Promise(resolve => server.once('listening',resolve)); return {server, url:`http://127.0.0.1:${server.address().port}/api/review`}; }
+async function start(options) { const server = createApp({accessCode:'test-code-only',...options}).listen(0,'127.0.0.1'); await new Promise(resolve => server.once('listening',resolve)); return {server, url:`http://127.0.0.1:${server.address().port}/api/review`}; }
+function post(url,body,code='test-code-only',origin=new URL(url).origin) { return fetch(url,{method:'POST',headers:{Origin:origin,'X-Demo-Access-Code':code},body}); }
 function form(type='corporate', bytes=png, mime='image/png', name='flyer.png') { const f = new FormData(); f.append('flyer',new Blob([bytes],{type:mime}),name); f.append('flyerType',type); f.append('descriptor','Freight Management'); return f; }
 test('mocked compliant, mistakes, and corrected reviews keep rule order and applicability', async () => {
   const {server,url} = await start({review:async ({file}) => { const bad=file.originalname === 'mistakes.png'; return { placement:valid(), descriptor:valid(), logo:valid(bad?'Needs a fix':'Looks consistent'), colour:valid(bad?'Needs a fix':'Looks consistent') }; }});
-  try { for (const name of ['compliant.png','mistakes.png','corrected.png']) { const response=await fetch(url,{method:'POST',body:form('corporate',png,'image/png',name)}); assert.equal(response.status,200); const {results}=await response.json(); assert.deepEqual(results.map(x=>x.id),['placement','logo','colour']); assert.equal(results[0].checks[0].ruleId,'RQ_LOGO_PLACEMENT'); assert.equal(results[0].checks[1].status,'Not applicable'); assert.equal(results[1].checks[0].status,name==='mistakes.png'?'Needs a fix':'Looks consistent'); assert.equal(results[2].checks[0].page,3); }
-    const service=await fetch(url,{method:'POST',body:form('service')}); const body=await service.json(); assert.equal(body.results[0].checks[1].status,'Manual check'); assert.match(body.results[0].checks[1].fix,/approved descriptor/);
+  try { for (const name of ['compliant.png','mistakes.png','corrected.png']) { const response=await post(url,form('corporate',png,'image/png',name)); assert.equal(response.status,200); const {results}=await response.json(); assert.deepEqual(results.map(x=>x.id),['placement','logo','colour']); assert.equal(results[0].checks[0].ruleId,'RQ_LOGO_PLACEMENT'); assert.equal(results[0].checks[1].status,'Not applicable'); assert.equal(results[1].checks[0].status,name==='mistakes.png'?'Needs a fix':'Looks consistent'); assert.equal(results[2].checks[0].page,3); }
+    const service=await post(url,form('service')); const body=await service.json(); assert.equal(body.results[0].checks[1].status,'Manual check'); assert.match(body.results[0].checks[1].fix,/approved descriptor/);
   } finally { server.close(); }
 });
 test('missing key and unsupported or oversized uploads return useful errors without analysis', async () => {
   const {server,url}=await start({apiKey:''}); try {
-    let response=await fetch(url,{method:'POST',body:form()}); assert.equal(response.status,503); assert.match((await response.json()).error,/API key is missing/);
-    response=await fetch(url,{method:'POST',body:form('corporate',Buffer.from('not a png'),'image/png')}); assert.equal(response.status,400);
-    response=await fetch(url,{method:'POST',body:form('corporate',Buffer.alloc(8*1024*1024+1),'image/jpeg')}); assert.equal(response.status,400);
+    let response=await post(url,form()); assert.equal(response.status,503); assert.match((await response.json()).error,/API key is missing/);
+    response=await post(url,form('corporate',Buffer.from('not a png'),'image/png')); assert.equal(response.status,400);
+    response=await post(url,form('corporate',Buffer.alloc(8*1024*1024+1),'image/jpeg')); assert.equal(response.status,400);
   } finally { server.close(); }
 });
-test('incomplete model responses produce a retryable error', async () => { const {server,url}=await start({review:async()=>({})}); try { const response=await fetch(url,{method:'POST',body:form()}); assert.equal(response.status,502); assert.match((await response.json()).error,/try again/i); } finally { server.close(); } });
+test('incomplete model responses produce a retryable error', async () => { const {server,url}=await start({review:async()=>({})}); try { const response=await post(url,form()); assert.equal(response.status,502); assert.match((await response.json()).error,/try again/i); } finally { server.close(); } });
+
+test('hosted mode serves the app, rejects incorrect codes before analysis, and accepts an authorised same-origin review', async () => {
+  let calls=0; const origin='https://relayquay-test.onrender.com';
+  const {server,url}=await start({hosted:true,externalUrl:origin,review:async()=>{ calls++; return {placement:valid(),descriptor:valid(),logo:valid(),colour:valid()}; }});
+  try {
+    const home=await fetch(new URL('/',url)); assert.equal(home.status,200); assert.match(await home.text(),/RelayQuay Brand Assistant/);
+    let response=await post(url,form(),'wrong-code',origin); assert.equal(response.status,401); assert.equal(calls,0);
+    response=await post(url,form(),'test-code-only','https://attacker.example'); assert.equal(response.status,403); assert.equal(calls,0);
+    response=await post(url,form(),'test-code-only',origin); assert.equal(response.status,200); assert.equal(calls,1); assert.equal((await response.json()).results.length,3);
+  } finally { server.close(); }
+});
+test('failed attempts are capped before a review can be called', async () => {
+  let calls=0; const {server,url}=await start({review:async()=>{calls++; return {};}});
+  try { for(let i=0;i<5;i++) assert.equal((await post(url,form(),'wrong-code')).status,401); const response=await post(url,form(),'test-code-only'); assert.equal(response.status,429); assert.ok(response.headers.get('retry-after')); assert.equal(calls,0); }
+  finally { server.close(); }
+});
+test('missing demo code fails closed', async () => {
+  let calls=0; const {server,url}=await start({accessCode:'',review:async()=>{calls++;return {};}});
+  try { assert.equal((await post(url,form())).status,503); assert.equal(calls,0); } finally { server.close(); }
+});
 

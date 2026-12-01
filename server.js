@@ -5,6 +5,7 @@ import OpenAI from 'openai';
 import { imageSize } from 'image-size';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { rules } from './rules.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -27,12 +28,29 @@ function validateOutput(value) {
   return value;
 }
 function result(key, data) { const rule = rules[key]; return { ...data, ruleId: key, rule: rule.text, page: rule.page, guideUrl: `RelayQuay-Brand-Guide.pdf#page=${rule.page}` }; }
-export function createApp({ apiKey = process.env.OPENAI_API_KEY, model = process.env.OPENAI_MODEL || 'gpt-5-mini', review } = {}) {
+export function createApp({ apiKey = process.env.OPENAI_API_KEY, accessCode = process.env.DEMO_ACCESS_CODE, hosted = process.env.HOSTED_MODE === 'render', externalUrl = process.env.RENDER_EXTERNAL_URL, model = process.env.OPENAI_MODEL || 'gpt-5-mini', review } = {}) {
   const app = express();
   app.disable('x-powered-by');
-  // Reject cross-site browser requests and DNS-rebinding hosts; this service is local only.
-  app.use((req,res,next) => { const host = (req.headers.host || '').split(':')[0]; if (!['127.0.0.1','localhost','[::1]'].includes(host)) return res.status(403).json({error:'Local access only.'}); const origin = req.headers.origin; if (origin && origin !== `http://${req.headers.host}`) return res.status(403).json({error:'Requests must come from this local app.'}); next(); });
-  app.post('/api/review', (req,res) => upload.single('flyer')(req,res,async error => {
+  // A shared in-memory window limits guesses and paid calls without trusting spoofable IP headers.
+  let windowStarted = Date.now(), attempts = 0, failures = 0;
+  app.use((req,res,next) => {
+    if (!hosted) { const host = (req.headers.host || '').split(':')[0]; if (!['127.0.0.1','localhost'].includes(host)) return res.status(403).json({error:'Local access only.'}); }
+    next();
+  });
+  function authorize(req,res,next) {
+    let expectedOrigin;
+    try { expectedOrigin = hosted ? new URL(externalUrl).origin : `http://${req.headers.host}`; } catch { return res.status(503).json({error:'The review service is not configured.'}); }
+    if ((hosted && !expectedOrigin.startsWith('https://')) || req.headers.origin !== expectedOrigin) return res.status(403).json({error:'Open the app from its configured address to run a review.'});
+    if (!accessCode || accessCode === 'choose_a_long_random_demo_access_code') return res.status(503).json({error:'The demo access code has not been configured on the server.'});
+    const now = Date.now(); if (now - windowStarted >= 15 * 60 * 1000) { windowStarted = now; attempts = 0; failures = 0; }
+    if (attempts >= 20 || failures >= 5) { res.set('Retry-After',String(Math.max(1,Math.ceil((windowStarted + 15 * 60 * 1000 - now) / 1000)))); return res.status(429).json({error:'Review limit reached. Please wait and try again.'}); }
+    attempts++;
+    const supplied = req.get('X-Demo-Access-Code') || '';
+    const digest = value => createHash('sha256').update(value).digest();
+    if (!timingSafeEqual(digest(supplied),digest(accessCode))) { failures++; return res.status(401).json({error:'Incorrect demo access code. Please try again.'}); }
+    next();
+  }
+  app.post('/api/review', authorize, (req,res) => upload.single('flyer')(req,res,async error => {
     if (error) return res.status(400).json({error: error.code === 'LIMIT_FILE_SIZE' ? 'The flyer must be 8 MB or smaller.' : 'Upload one PNG or JPEG flyer, up to 8 MB.'});
     const file = req.file, type = file && imageType(file.buffer);
     if (!file || !type || type !== file.mimetype) return res.status(400).json({error:'Choose a valid PNG or JPEG image.'});
@@ -59,11 +77,11 @@ export function createApp({ apiKey = process.env.OPENAI_API_KEY, model = process
         { id:'logo', title:'Logo accuracy', checks:[result('RQ_LOGO_ACCURACY',assessment.logo)] },
         { id:'colour', title:'Colour accuracy', checks:[result('RQ_COLOUR',assessment.colour)] }
       ]});
-    } catch (err) { console.error('Review failed:', err?.status || 'invalid or incomplete response'); const message = err?.status === 401 ? 'OpenAI rejected the API key. Check OPENAI_API_KEY in .env and restart the server.' : 'The review could not be completed. Check your API key, model access and connection, then try again.'; res.status(502).json({error:message}); }
+    } catch (err) { const message = err?.status === 401 ? 'OpenAI rejected the API key. Ask the app owner to check its server configuration.' : 'The review could not be completed. Please try again or contact the app owner.'; res.status(502).json({error:message}); }
   }));
   const files = new Map([['/','index.html'],['/index.html','index.html'],['/app.js','app.js'],['/styles.css','styles.css'],['/RelayQuay-Brand-Guide.pdf','RelayQuay-Brand-Guide.pdf']]);
   for (const [route,file] of files) app.get(route, (_req,res) => res.sendFile(path.join(root,file)));
   return app;
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { const port = Number(process.env.PORT || 3000); createApp().listen(port,'127.0.0.1',() => console.log(`RelayQuay running at http://127.0.0.1:${port}`)); }
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { const port = Number(process.env.PORT || 3000); const host = process.env.HOSTED_MODE === 'render' ? '0.0.0.0' : '127.0.0.1'; createApp().listen(port,host,() => console.log(`RelayQuay listening on ${host}:${port}`)); }
 
