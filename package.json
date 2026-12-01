@@ -8,6 +8,7 @@
     "test": "node --test"
   },
   "dependencies": {
+    "@google/genai": "^1.30.0",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "image-size": "^2.0.2",
@@ -18,4 +19,3 @@
     "node": ">=20"
   }
 }
-
