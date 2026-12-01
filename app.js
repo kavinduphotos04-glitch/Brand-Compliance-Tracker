@@ -53,7 +53,7 @@ function updatePlacement() { document.querySelector('.placement-visual').classLi
 radios.forEach(radio => radio.addEventListener('change', () => { saved.flyerType = radio.value; save(); updatePlacement(); }));
 updatePlacement(); showStep(0);
 document.getElementById('preview-colour').addEventListener('click', event => { const on = event.currentTarget.getAttribute('aria-pressed') !== 'true'; event.currentTarget.setAttribute('aria-pressed',String(on)); event.currentTarget.textContent = on ? 'Show original' : 'Preview correction'; document.getElementById('colour-highlight').classList.toggle('corrected',on); document.getElementById('colour-label').textContent = on ? 'SIGNAL CYAN · CORRECTED' : 'OFF-BRAND HIGHLIGHT'; });
-function navigate() { const screen = location.hash === '#sample' ? 'sample' : 'before'; document.querySelectorAll('.screen').forEach(section => section.hidden = section.id !== screen); document.querySelectorAll('[data-nav]').forEach(link => { if (link.dataset.nav === screen) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current'); }); if (location.hash === '#sample' || location.hash === '#before') window.scrollTo(0,0); }
+function navigate() { const screen = location.hash === '#sample' ? 'sample' : location.hash === '#live' ? 'live' : 'before'; document.querySelectorAll('.screen').forEach(section => section.hidden = section.id !== screen); document.querySelectorAll('[data-nav]').forEach(link => { if (link.dataset.nav === screen) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current'); }); if (location.hash === '#sample' || location.hash === '#before' || location.hash === '#live') window.scrollTo(0,0); }
 window.addEventListener('hashchange', navigate); navigate();
 async function copyHex(value) { try { if (!navigator.clipboard || !window.isSecureContext) throw Error('fallback'); await navigator.clipboard.writeText(value); return true; } catch (_) { const field = document.createElement('textarea'); field.value = value; field.setAttribute('readonly',''); field.className = 'clipboard-helper'; document.body.append(field); field.select(); let success = false; try { success = document.execCommand('copy'); } catch (_) {} field.remove(); return success; } }
 document.querySelectorAll('.swatch').forEach(button => button.addEventListener('click', async () => { const hex = button.dataset.hex; const ok = await copyHex(hex); document.getElementById('copy-status').textContent = ok ? `${hex} copied to clipboard.` : `Could not copy automatically. Select and copy ${hex}.`; button.focus(); }));
@@ -61,4 +61,38 @@ const sampleStart = document.getElementById('sample-start'), sampleContent = doc
 document.getElementById('try-sample').addEventListener('click', () => { sampleStart.hidden = true; sampleContent.hidden = false; document.getElementById('review').focus(); });
 document.getElementById('review').addEventListener('click', () => { waiting.hidden = true; findings.hidden = false; });
 document.getElementById('restart-sample').addEventListener('click', () => { sampleStart.hidden = false; sampleContent.hidden = true; waiting.hidden = false; findings.hidden = true; document.getElementById('try-sample').focus(); });
+
+const fileInput = document.getElementById('flyer-file'), liveForm = document.getElementById('live-form');
+const liveResults = document.getElementById('live-results'), liveEmpty = document.getElementById('live-empty'), liveStatus = document.getElementById('live-status'), runReview = document.getElementById('run-review');
+let previewURL = '', activeRequest = null, revision = 0;
+function clearLiveReview() { revision++; if (activeRequest) activeRequest.abort(); activeRequest = null; liveResults.replaceChildren(); liveResults.hidden = true; liveEmpty.hidden = false; liveStatus.textContent = ''; runReview.textContent = 'Run brand review →'; const file = fileInput.files[0]; runReview.disabled = !file || !['image/png','image/jpeg'].includes(file.type) || file.size > 8 * 1024 * 1024; }
+fileInput.addEventListener('change', () => {
+  clearLiveReview(); if (previewURL) URL.revokeObjectURL(previewURL); previewURL = '';
+  const file = fileInput.files[0], wrap = document.getElementById('preview-wrap'); wrap.hidden = true;
+  if (!file) return;
+  if (!['image/png','image/jpeg'].includes(file.type) || file.size > 8 * 1024 * 1024) { liveStatus.textContent = 'Choose a PNG or JPEG image no larger than 8 MB.'; runReview.disabled = true; return; }
+  previewURL = URL.createObjectURL(file); document.getElementById('flyer-preview').src = previewURL; document.getElementById('file-name').textContent = file.name; wrap.hidden = false;
+});
+liveForm.querySelectorAll('[name="review-type"]').forEach(input => input.addEventListener('change', clearLiveReview));
+document.getElementById('intended-descriptor').addEventListener('input', clearLiveReview);
+function makeElement(tag, className, content) { const el = document.createElement(tag); if (className) el.className = className; if (content !== undefined) el.textContent = content; return el; }
+function renderReview(data) {
+  for (const group of data.results) {
+    const article = makeElement('article','live-group'); article.append(makeElement('h3','',group.title));
+    for (const check of group.checks) {
+      const item = makeElement('div','live-check'); const title = group.id === 'placement' ? (check.ruleId === 'RQ_DESCRIPTOR' ? 'Service descriptor' : 'Logo placement') : '';
+      if (title) item.append(makeElement('h4','',title)); item.append(makeElement('span','result-label',check.status));
+      for (const [label,value] of [['Observed',check.observed],['Where',check.location],['Rule',check.rule],['Next step',check.fix]]) { const p = makeElement('p'); p.append(makeElement('strong','',`${label}: `),document.createTextNode(value)); item.append(p); }
+      const link = makeElement('a','guide-link',`Guide page ${check.page} ↗`); link.href = check.guideUrl; link.target = '_blank'; link.rel = 'noopener'; item.append(link); article.append(item);
+    } liveResults.append(article);
+  }
+}
+liveForm.addEventListener('submit', async event => {
+  event.preventDefault(); const file = fileInput.files[0]; if (!file || runReview.disabled) return;
+  clearLiveReview(); const requestRevision = revision; const controller = new AbortController(); activeRequest = controller; runReview.disabled = true; runReview.textContent = 'Reviewing…'; liveStatus.textContent = 'Sending artwork to OpenAI and reviewing the three priority checks. This may take a moment.';
+  const data = new FormData(); data.append('flyer',file); data.append('flyerType',liveForm.querySelector('[name="review-type"]:checked').value); data.append('descriptor',document.getElementById('intended-descriptor').value.trim());
+  try { if (location.protocol === 'file:') throw new Error('Start the local server and open http://127.0.0.1:3000 to run a review.'); const response = await fetch('/api/review',{method:'POST',body:data,signal:controller.signal}); const body = await response.json(); if (!response.ok) throw new Error(body.error || 'The review failed. Please try again.'); if (requestRevision !== revision) return; renderReview(body); liveEmpty.hidden = true; liveResults.hidden = false; liveStatus.textContent = 'Review complete. Replace the flyer to review a revised version.'; }
+  catch (error) { if (error.name !== 'AbortError' && requestRevision === revision) liveStatus.textContent = `${error.message || 'Could not reach the local server.'} You can retry with the same flyer.`; }
+  finally { if (requestRevision === revision) { activeRequest = null; runReview.disabled = false; runReview.textContent = 'Run brand review →'; } }
+});
 
