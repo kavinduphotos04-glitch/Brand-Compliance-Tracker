@@ -41,3 +41,18 @@ test('missing demo code fails closed', async () => {
   try { assert.equal((await post(url,form())).status,503); assert.equal(calls,0); } finally { server.close(); }
 });
 
+test('Gemini receives the image and rules and returns validated assessments without an OpenAI key', async () => {
+  let request;
+  const geminiClient={models:{generateContent:async input=>{request=input; return {candidates:[{finishReason:'STOP'}],text:JSON.stringify({placement:valid(),descriptor:valid(),logo:valid(),colour:valid()})};}}};
+  const {server,url}=await start({provider:'gemini',apiKey:'',geminiKey:'test',geminiModel:'gemini-test',geminiClient});
+  try { const response=await post(url,form('service')); assert.equal(response.status,200); assert.equal(request.model,'gemini-test'); assert.equal(request.config.responseMimeType,'application/json'); assert.equal(request.contents[0].parts[1].inlineData.data,png.toString('base64')); assert.match(request.contents[0].parts[0].text,/RQ_LOGO_PLACEMENT/); assert.equal((await response.json()).results[0].checks[1].status,'Manual check'); } finally {server.close();}
+});
+
+test('Gemini rejects invalid output and reports provider failures', async () => {
+  for (const [error,pattern] of [[{status:400,message:'API key not valid'},/credentials/],[{status:404},/model is unavailable/],[{status:429},/quota or rate limit/],[null,/try again/i]]) {
+    const geminiClient={models:{generateContent:async()=>{if(error) throw error; return {candidates:[{finishReason:'STOP'}],text:'{}'};}}};
+    const {server,url}=await start({provider:'gemini',geminiKey:'test',geminiClient});
+    try { const response=await post(url,form()); assert.equal(response.status,502); assert.match((await response.json()).error,pattern); } finally {server.close();}
+  }
+});
+
