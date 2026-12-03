@@ -53,7 +53,16 @@ function updatePlacement() { document.querySelector('.placement-visual').classLi
 radios.forEach(radio => radio.addEventListener('change', () => { saved.flyerType = radio.value; save(); updatePlacement(); }));
 updatePlacement(); showStep(0);
 document.getElementById('preview-colour').addEventListener('click', event => { const on = event.currentTarget.getAttribute('aria-pressed') !== 'true'; event.currentTarget.setAttribute('aria-pressed',String(on)); event.currentTarget.textContent = on ? 'Show original' : 'Preview correction'; document.getElementById('colour-highlight').classList.toggle('corrected',on); document.getElementById('colour-label').textContent = on ? 'SIGNAL CYAN · CORRECTED' : 'OFF-BRAND HIGHLIGHT'; });
-function navigate() { const screen = location.hash === '#sample' ? 'sample' : location.hash === '#live' ? 'live' : 'before'; document.querySelectorAll('.screen').forEach(section => section.hidden = section.id !== screen); document.querySelectorAll('[data-nav]').forEach(link => { if (link.dataset.nav === screen) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current'); }); if (location.hash === '#sample' || location.hash === '#before' || location.hash === '#live') window.scrollTo(0,0); }
+function navigate() {
+  const destination = location.hash.slice(1);
+  const screen = ['sample', 'live', 'signature'].includes(destination) ? destination : 'before';
+  document.querySelectorAll('.screen').forEach(section => { section.hidden = section.id !== screen; });
+  document.querySelectorAll('[data-nav]').forEach(link => {
+    if (link.dataset.nav === screen) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  if (destination === screen) window.scrollTo(0, 0);
+}
 window.addEventListener('hashchange', navigate); navigate();
 async function copyHex(value) { try { if (!navigator.clipboard || !window.isSecureContext) throw Error('fallback'); await navigator.clipboard.writeText(value); return true; } catch (_) { const field = document.createElement('textarea'); field.value = value; field.setAttribute('readonly',''); field.className = 'clipboard-helper'; document.body.append(field); field.select(); let success = false; try { success = document.execCommand('copy'); } catch (_) {} field.remove(); return success; } }
 document.querySelectorAll('.swatch').forEach(button => button.addEventListener('click', async () => { const hex = button.dataset.hex; const ok = await copyHex(hex); document.getElementById('copy-status').textContent = ok ? `${hex} copied to clipboard.` : `Could not copy automatically. Select and copy ${hex}.`; button.focus(); }));

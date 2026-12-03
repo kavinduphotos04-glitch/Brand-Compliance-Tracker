@@ -6,3 +6,38 @@
 .live-grid{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:20px;padding-bottom:70px}.upload-label{display:flex;flex-direction:column;gap:4px;border:1px dashed #91b8c9;background:var(--pale);border-radius:10px;padding:20px;margin-top:20px;cursor:pointer}.upload-label span,.descriptor-label span{font-size:12px;color:var(--muted)}#flyer-file{margin:12px 0;max-width:100%;font-size:13px}.preview-wrap{background:var(--mist);border-radius:10px;text-align:center;padding:12px}.preview-wrap img{max-width:100%;max-height:350px;object-fit:contain}.preview-wrap p{margin:8px 0 0;font-size:12px;overflow-wrap:anywhere}.live-options{border:0;padding:0;margin:20px 0}.live-options legend,.descriptor-label{font-weight:bold;font-size:14px;margin-bottom:7px}.live-options label{margin-right:20px}.live-options input{accent-color:var(--navy)}.descriptor-label{display:block}.descriptor-label span{font-weight:normal;margin-left:4px}#intended-descriptor{width:100%;padding:12px;border:1px solid #b8c8d7;border-radius:7px;color:var(--navy)}.privacy-note,.review-caveat{color:var(--muted);font-size:13px;line-height:1.5}.privacy-note{margin:18px 0}.live-status{font-size:13px;color:#006f94;min-height:20px;margin:14px 0 0}.live-group{border-top:1px solid var(--line);padding:22px 0}.live-group:first-child{border-top:0}.live-group h3{font-size:19px;margin-bottom:12px}.live-check{background:#f7fafc;border-radius:9px;padding:16px;margin:12px 0}.live-check h4{margin:0 0 10px}.live-check p{font-size:14px;color:var(--muted);margin:10px 0;overflow-wrap:anywhere}.live-check p strong{color:var(--navy)}.result-label{display:inline-block;color:#006f94;background:#e4f6fc;border-radius:20px;padding:5px 10px;font-size:12px;font-weight:bold}.review-caveat{border-top:1px solid var(--line);padding-top:18px;margin:0}.live-results-panel .review-waiting{padding:65px 20px}#run-review:disabled{opacity:.55;cursor:not-allowed}@media(max-width:900px){.header-inner nav{gap:12px;font-size:12px}}@media(max-width:700px){.header-inner nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 16px}.header-inner nav a{max-width:none}.live-grid{grid-template-columns:1fr;padding-bottom:45px}.preview-wrap img{max-height:260px}}
 #demo-access-code{width:100%;padding:12px;border:1px solid #b8c8d7;border-radius:7px;color:var(--navy);margin-bottom:2px}.descriptor-label[for="demo-access-code"]{margin-top:18px}
 
+/* Email signature generator */
+.signature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  padding-bottom: 70px;
+}
+.signature-grid .panel { min-width: 0; }
+.signature-form { display: grid; gap: 8px; padding-top: 20px; }
+.signature-form label { font-size: 14px; font-weight: bold; }
+.signature-form label span { color: var(--muted); font-weight: normal; }
+.signature-form input {
+  width: 100%;
+  padding: 11px 12px;
+  margin-bottom: 8px;
+  border: 1px solid #b8c8d7;
+  border-radius: 7px;
+  color: var(--navy);
+}
+.signature-form .button { justify-self: start; margin-top: 4px; }
+#signature-status, #signature-copy-help {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 4px 0 0;
+}
+.signature-preview { margin-top: 20px; overflow-wrap: anywhere; }
+#signature-fallback { margin-top: 16px; }
+#signature-select { margin-top: 10px; }
+
+@media (max-width: 800px) {
+  .site-header .header-inner nav { flex-wrap: wrap; }
+}
+@media (max-width: 700px) {
+  .signature-grid { grid-template-columns: 1fr; padding-bottom: 45px; }
+}
