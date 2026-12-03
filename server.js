@@ -87,7 +87,7 @@ export function createApp({ apiKey = process.env.OPENAI_API_KEY, accessCode = pr
       ]});
     } catch (err) { const status = Number(err?.status || err?.code); let message = 'The review could not be completed. Please try again or contact the app owner.'; if (provider === 'gemini') { if (status === 401 || status === 403 || (status === 400 && /api.key|credential/i.test(err?.message || ''))) message = 'Gemini rejected the credentials or access. Ask the app owner to check GEMINI_API_KEY and project access.'; else if (status === 404) message = 'The Gemini model is unavailable. Ask the app owner to check GEMINI_MODEL and project access.'; else if (status === 429) message = 'Gemini quota or rate limit exhausted. Check the project limits in Google AI Studio and try again later.'; } else if (status === 401) message = 'OpenAI rejected the API key. Ask the app owner to check its server configuration.'; res.status(502).json({error:message}); }
   }));
-  const files = new Map([['/','index.html'],['/index.html','index.html'],['/app.js','app.js'],['/styles.css','styles.css'],['/RelayQuay-Brand-Guide.pdf','RelayQuay-Brand-Guide.pdf']]);
+  const files = new Map([['/','index.html'],['/index.html','index.html'],['/app.js','app.js'],['/signature.js','signature.js'],['/styles.css','styles.css'],['/RelayQuay-Brand-Guide.pdf','RelayQuay-Brand-Guide.pdf']]);
   for (const [route,file] of files) app.get(route, (_req,res) => res.sendFile(path.join(root,file)));
   return app;
 }
