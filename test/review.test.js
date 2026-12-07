@@ -56,3 +56,32 @@ test('Gemini rejects invalid output and reports provider failures', async () => 
   }
 });
 
+
+test('Gemini failures identify the failed stage without exposing raw provider text', async () => {
+  const cases = [
+    [{status: 400, message: 'private-detail'}, null, /request \(400\)/i],
+    [{status: 503, message: 'private-detail'}, null, /service error \(503\)/i],
+    [new Error('private-detail'), null, /API connection/i],
+    [null, {candidates: [{finishReason: 'MAX_TOKENS'}]}, /output limit/i],
+    [null, {promptFeedback: {blockReason: 'SAFETY'}}, /blocked/i],
+    [null, {candidates: [{finishReason: 'STOP'}], text: ''}, /empty review/i],
+    [null, {candidates: [{finishReason: 'STOP'}], text: 'private-detail'}, /unreadable/i],
+    [null, {candidates: [{finishReason: 'STOP'}], text: '{}'}, /required brand review format/i],
+  ];
+  for (const [error, reply, expected] of cases) {
+    const geminiClient = {models: {generateContent: async () => {
+      if (error) throw error;
+      return reply;
+    }}};
+    const {server, url} = await start({provider: 'gemini', geminiKey: 'test', geminiClient});
+    try {
+      const response = await post(url, form());
+      assert.equal(response.status, 502);
+      const {error: message} = await response.json();
+      assert.match(message, expected);
+      assert.doesNotMatch(message, /private-detail/);
+    } finally {
+      server.close();
+    }
+  }
+});
