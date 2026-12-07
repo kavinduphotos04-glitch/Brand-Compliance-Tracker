@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { GoogleGenAI } from '@google/genai';
 import { createApp } from '../server.js';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a0sAAAAASUVORK5CYII=','base64');
 const valid = (status = 'Manual check') => ({status,observed:'Visible element',location:'Upper left',fix:'Check the source artwork.'});
@@ -60,6 +62,9 @@ test('Gemini rejects invalid output and reports provider failures', async () => 
 test('Gemini failures identify the failed stage without exposing raw provider text', async () => {
   const cases = [
     [{status: 400, message: 'private-detail'}, null, /request \(400\)/i],
+    [{status: 400, message: 'Free tier unavailable for private-detail'}, null, /eligibility/i],
+    [{status: 400, message: 'Unable to process input image private-detail'}, null, /fresh PNG or JPEG/i],
+    [{status: 400, message: 'generation_config.response_schema private-detail'}, null, /output settings/i],
     [{status: 503, message: 'private-detail'}, null, /service error \(503\)/i],
     [new Error('private-detail'), null, /API connection/i],
     [null, {candidates: [{finishReason: 'MAX_TOKENS'}]}, /output limit/i],
@@ -83,5 +88,40 @@ test('Gemini failures identify the failed stage without exposing raw provider te
     } finally {
       server.close();
     }
+  }
+});
+
+test('installed Gemini SDK sends one JSON-mode image request and accepts a complete review', async () => {
+  const requests = [];
+  const review = {placement:valid(), descriptor:valid(), logo:valid(), colour:valid()};
+  const upstream = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    requests.push(JSON.parse(Buffer.concat(chunks).toString()));
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({candidates: [{finishReason:'STOP', content: {
+      role:'model', parts:[{text:JSON.stringify(review)}],
+    }}]}));
+  }).listen(0, '127.0.0.1');
+  await new Promise(resolve => upstream.once('listening', resolve));
+  const client = new GoogleGenAI({
+    apiKey: 'offline-test-key',
+    httpOptions: {baseUrl: 'http://127.0.0.1:' + upstream.address().port},
+  });
+  const {server, url} = await start({provider:'gemini', geminiKey:'test', geminiClient:client, geminiModel:'gemini-3.5-flash-lite'});
+  try {
+    const response = await post(url, form());
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).results.length, 3);
+    assert.equal(requests.length, 1);
+    const [request] = requests;
+    assert.equal(request.generationConfig.responseMimeType, 'application/json');
+    assert.equal(request.generationConfig.responseJsonSchema, undefined);
+    assert.equal(request.generationConfig.responseSchema, undefined);
+    assert.match(request.systemInstruction.parts[0].text, /"required":\["placement","descriptor","logo","colour"\]/);
+    assert.deepEqual(request.contents[0].parts[1].inlineData, {mimeType:'image/png', data:png.toString('base64')});
+  } finally {
+    server.close();
+    upstream.close();
   }
 });
